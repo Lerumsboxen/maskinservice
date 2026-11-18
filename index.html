@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LB Maskinservice</title>
+<meta name="theme-color" content="#0e0f11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Maskinservice">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  :root{--bg:#0e0f11;--card:#1a1c20;--line:#2a2d33;--txt:#f2f2f2;--mut:#9aa0a6;--ok:#2fb36d;--soon:#e0a526;--late:#e5484d;--never:#5f6670;--acc:#f2f2f2}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(14px + env(safe-area-inset-top)) 16px 14px;display:flex;align-items:center;gap:10px}
+  header h1{font-size:17px;margin:0;flex:1;letter-spacing:.3px}
+  header small{color:var(--mut);font-weight:400}
+  .btn{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px 13px;font-size:15px;cursor:pointer}
+  .btn.pri{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+  .btn:disabled{opacity:.5}
+  main{padding:14px 16px 90px;max-width:720px;margin:0 auto}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:22px 0 10px;display:flex;justify-content:space-between;align-items:center}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+  .tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 10px;text-align:center;cursor:pointer;position:relative}
+  .tile b{display:block;font-size:26px}
+  .tile span{font-size:12px;color:var(--mut)}
+  .dot{width:10px;height:10px;border-radius:50%;position:absolute;top:9px;right:9px}
+  .s-ok{background:var(--ok)}.s-soon{background:var(--soon)}.s-late{background:var(--late)}.s-never{background:var(--never)}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-top:6px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+  .task{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;user-select:none}
+  .task.sel{border-color:var(--acc)}
+  .chk{width:26px;height:26px;border-radius:7px;border:2px solid var(--mut);flex:none;display:grid;place-items:center;font-weight:700;color:#111}
+  .task.sel .chk{background:var(--acc);border-color:var(--acc)}
+  .task .t{flex:1}
+  .task .t div{font-weight:600}
+  .task .t small{color:var(--mut)}
+  .pill{font-size:11px;padding:3px 8px;border-radius:20px;color:#111;font-weight:600;flex:none}
+  textarea,input{width:100%;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit}
+  textarea{min-height:60px;resize:vertical;margin-top:6px}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
+  .bar .btn{flex:1;max-width:340px;padding:14px}
+  .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#fff;color:#111;border-radius:12px;padding:11px 14px;display:flex;gap:14px;align-items:center;box-shadow:0 6px 24px #0008;z-index:20;width:max-content;max-width:92vw;white-space:nowrap}
+  .toast a{font-weight:700;text-decoration:underline;cursor:pointer}
+  .center{text-align:center;color:var(--mut);padding:50px 0}
+  .link{background:none;border:none;color:var(--mut);font-size:13px;text-decoration:underline;cursor:pointer;padding:0}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <button class="btn hidden" id="back">←</button>
+  <h1 id="title">Maskinservice</h1>
+  <span id="q" class="pill s-soon hidden"></span>
+  <button class="link" id="who"></button>
+</header>
+<main id="app"><div class="center">Laddar…</div></main>
+<div class="bar hidden" id="bar"><button class="btn pri" id="save">Logga utfört</button></div>
+<div class="toast hidden" id="toast"></div>
+
+<script>
+// ===== Inställning: klistra in din Apps Script-webbapps /exec-URL här =====
+const API_URL = 'KLISTRA_IN_DIN_APPS_SCRIPT_URL_HÄR';
+const APP_VERSION = 'v1.0.0';
+
+const S = { data:null, view:'home', type:null, nr:null, sel:new Set(), name:'', allMode:false };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const key = (t,n,task) => [t,n,task].join('|');
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+const uid = () => Math.random().toString(36).slice(2, 10);
+const two = n => String(n).padStart(2, '0');
+const label = d => `${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+
+// ---------- API ----------
+async function apiGet(){
+  const r = await fetch(API_URL + '?action=getData', { cache:'no-store' });
+  const j = await r.json(); if (!j.ok) throw new Error(j.error); return j.data;
+}
+async function apiPost(body){
+  const r = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body) });
+  const j = await r.json(); if (!j.ok) throw new Error(j.error); return j.data;
+}
+
+// ---------- Offlinekö ----------
+// Varje bock sparas först lokalt och skickas sedan. Misslyckas det ligger den kvar och skickas när nätet är tillbaka.
+let queue = LS.get('lb_ms_queue', []);   // [{items:[{type,nr,task,id,ts}], by, comment}]
+let undoQueue = LS.get('lb_ms_undo', []); // [id]
+let flushing = false;
+function saveQ(){ LS.set('lb_ms_queue', queue); LS.set('lb_ms_undo', undoQueue); showQ(); }
+function showQ(){
+  const n = queue.reduce((a, b) => a + b.items.length, 0) + undoQueue.length;
+  $('q').textContent = n + ' i kö'; $('q').classList.toggle('hidden', !n);
+}
+async function flush(){
+  if (flushing || API_URL.startsWith('KLISTRA')) return;
+  flushing = true;
+  try {
+    while (queue.length) {
+      const b = queue[0];
+      await apiPost({ action:'log', items:b.items, by:b.by, comment:b.comment });
+      queue.shift(); saveQ();
+    }
+    if (undoQueue.length) { await apiPost({ action:'undo', ids:undoQueue }); undoQueue = []; saveQ(); }
+  } catch(e) { /* försök igen senare */ }
+  finally { flushing = false; }
+}
+function applyQueued(){
+  queue.forEach(b => b.items.forEach(it => {
+    const k = key(it.type, it.nr, it.task), cur = S.data.last[k];
+    if (!cur || new Date(it.ts) > new Date(cur.iso)) S.data.last[k] = { iso:it.ts, label:label(new Date(it.ts)), by:b.by, id:it.id };
+  }));
+}
+
+// ---------- Status ----------
+function status(type, nr, task){
+  const l = S.data.last[key(type,nr,task.task)];
+  if (!l) return { cls:'never', label:'Aldrig', l:null };
+  const days = Math.floor((Date.now() - new Date(l.iso)) / 864e5);
+  const lbl = days === 0 ? 'Idag' : days + ' d';
+  if (!task.interval) return { cls:'ok', label:lbl, l };
+  const cls = days > task.interval ? 'late' : days >= task.interval*0.8 ? 'soon' : 'ok';
+  return { cls, label:lbl, l };
+}
+const rank = { late:3, never:2, soon:1, ok:0 };
+const tasksFor = type => S.data.tasks.filter(t => t.type === type);
+const types = () => [...new Set(S.data.machines.map(m => m.type))];
+const nrsFor = type => S.data.machines.filter(m => m.type === type).map(m => m.nr);
+function worst(type, nr){
+  let w = 'ok';
+  tasksFor(type).forEach(t => { const c = status(type,nr,t).cls; if (rank[c] > rank[w]) w = c; });
+  return w;
+}
+
+// ---------- Vyer ----------
+function render(){
+  $('who').textContent = S.name ? S.name + ' ✎' : '';
+  $('back').classList.toggle('hidden', S.view === 'home' || !S.name);
+  $('bar').classList.toggle('hidden', S.view !== 'machine' || !S.name);
+  if (!S.name) return renderName();
+  if (S.view === 'home') return renderHome();
+  return renderMachine();
+}
+
+function renderName(){
+  $('title').textContent = 'Maskinservice';
+  $('app').innerHTML = `<h2>Vem är du?</h2>
+    <input id="nm" placeholder="Ditt namn" autocomplete="name">
+    <p style="color:var(--mut);font-size:13px">Namnet sparas på den här enheten och loggas med varje utförd uppgift.</p>
+    <button class="btn pri" id="nmok" style="width:100%;padding:14px">Fortsätt</button>`;
+  $('nm').value = S.name;
+  $('nmok').onclick = () => { const v = $('nm').value.trim(); if (!v) return; S.name = v; LS.set('lb_ms_name', v); render(); };
+}
+
+function renderHome(){
+  $('title').innerHTML = 'Maskinservice <small>Lerumsboxen</small>';
+  let h = `<div class="legend"><span><i class="s-late"></i>Försenad</span><span><i class="s-soon"></i>Snart</span><span><i class="s-ok"></i>OK</span><span><i class="s-never"></i>Aldrig gjord</span></div>`;
+  types().forEach(type => {
+    const ms = S.data.machines.filter(m => m.type === type);
+    h += `<h2><span>${esc(type)}</span><button class="link" data-all="${encodeURIComponent(type)}">Alla ${ms.length} →</button></h2><div class="grid">`;
+    ms.forEach(m => {
+      h += `<div class="tile" data-type="${encodeURIComponent(type)}" data-nr="${encodeURIComponent(m.nr)}">
+        <div class="dot s-${worst(type, m.nr)}"></div><b>${esc(m.nr)}</b><span>${esc(type)}</span></div>`;
+    });
+    h += `</div>`;
+  });
+  h += `<p style="color:var(--mut);font-size:11px;text-align:center;margin-top:30px">${APP_VERSION}</p>`;
+  $('app').innerHTML = h;
+  document.querySelectorAll('.tile').forEach(el => el.onclick = () =>
+    open_(decodeURIComponent(el.dataset.type), decodeURIComponent(el.dataset.nr), false));
+  document.querySelectorAll('[data-all]').forEach(el => el.onclick = () =>
+    open_(decodeURIComponent(el.dataset.all), null, true));
+}
+
+function open_(type, nr, all){
+  S.view = 'machine'; S.type = type; S.nr = nr; S.allMode = all; S.sel.clear();
+  render(); window.scrollTo(0,0);
+}
+
+function renderMachine(){
+  const type = S.type, all = S.allMode;
+  const nrs = all ? nrsFor(type) : [S.nr];
+  $('title').textContent = all ? `${type} – alla (${nrs.length})` : `${type} ${S.nr}`;
+  const m = !all && S.data.machines.find(x => x.type === type && x.nr === S.nr);
+  let h = '';
+  if (m && m.note) h += `<p style="color:var(--mut)">${esc(m.note)}</p>`;
+  if (all) h += `<p style="color:var(--mut);font-size:14px">Valda uppgifter loggas på samtliga ${esc(type)} (${nrs.join(', ')}).</p>`;
+  h += `<h2><span>Uppgifter</span><button class="link" id="selall">Markera alla</button></h2>`;
+  tasksFor(type).forEach((t, i) => {
+    let sub, pill;
+    if (all) {
+      const st = nrs.map(n => status(type, n, t));
+      const w = st.reduce((a, s) => rank[s.cls] > rank[a.cls] ? s : a, st[0]);
+      const late = st.filter(s => s.cls === 'late' || s.cls === 'never').length;
+      sub = late ? `${late} av ${nrs.length} försenade/aldrig gjorda` : 'Alla OK';
+      pill = `<span class="pill s-${w.cls}">${w.label}</span>`;
+    } else {
+      const s = status(type, S.nr, t);
+      sub = s.l ? `Senast ${s.l.label}${s.l.by ? ' · ' + esc(s.l.by) : ''}` : 'Aldrig loggad';
+      pill = `<span class="pill s-${s.cls}">${s.label}</span>`;
+    }
+    if (t.interval) sub += ` · var ${t.interval}:e dag`;
+    h += `<div class="task ${S.sel.has(i)?'sel':''}" data-i="${i}"><div class="chk">${S.sel.has(i)?'✓':''}</div>
+      <div class="t"><div>${esc(t.task)}</div><small>${sub}</small></div>${pill}</div>`;
+  });
+  h += `<h2>Kommentar (valfri)</h2><textarea id="cmt" placeholder="T.ex. bytte batteri, kedjan slak…"></textarea>`;
+  $('app').innerHTML = h;
+  document.querySelectorAll('.task').forEach(el => el.onclick = () => {
+    const i = +el.dataset.i; S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i);
+    el.classList.toggle('sel'); el.querySelector('.chk').textContent = S.sel.has(i) ? '✓' : ''; upd();
+  });
+  $('selall').onclick = () => {
+    const ts = tasksFor(type), allSel = S.sel.size === ts.length, c = $('cmt').value;
+    S.sel.clear(); if (!allSel) ts.forEach((_, i) => S.sel.add(i));
+    renderMachine(); $('cmt').value = c;
+  };
+  upd();
+}
+
+function upd(){
+  const n = S.sel.size, mult = S.allMode ? nrsFor(S.type).length : 1;
+  $('save').disabled = !n;
+  $('save').textContent = n ? `Logga utfört (${n * mult})` : 'Välj uppgifter';
+}
+
+$('save').onclick = () => {
+  const ts = tasksFor(S.type), nrs = S.allMode ? nrsFor(S.type) : [S.nr];
+  const now = new Date(), iso = now.toISOString();
+  const items = [];
+  nrs.forEach(nr => [...S.sel].forEach(i => items.push({ type:S.type, nr, task:ts[i].task, id:uid(), ts:iso })));
+  const batch = { items, by:S.name, comment:($('cmt') || {}).value || '' };
+
+  // Uppdatera direkt (optimistiskt), spara i kö, skicka.
+  const prev = {};
+  items.forEach(it => { const k = key(it.type,it.nr,it.task); prev[k] = S.data.last[k]; S.data.last[k] = { iso, label:label(now), by:S.name, id:it.id }; });
+  queue.push(batch); saveQ(); flush();
+  S.sel.clear(); S.view = 'home'; render();
+
+  toast(`✓ ${items.length} loggad${items.length>1?'e':''} kl ${label(now).slice(11)}`, () => {
+    const qi = queue.indexOf(batch);
+    if (qi !== -1) queue.splice(qi, 1);           // inte skickad än – släng lokalt
+    else undoQueue.push(...items.map(i => i.id)); // redan skickad – be servern ta bort
+    saveQ(); flush();
+    items.forEach(it => { const k = key(it.type,it.nr,it.task); if (prev[k]) S.data.last[k] = prev[k]; else delete S.data.last[k]; });
+    render(); toast('Ångrat');
+  });
+};
+
+let tT;
+function toast(msg, undo){
+  const t = $('toast'); clearTimeout(tT);
+  t.innerHTML = esc(msg) + (undo ? ' <a id="undo">Ångra</a>' : '');
+  t.classList.remove('hidden');
+  if (undo) $('undo').onclick = () => { t.classList.add('hidden'); undo(); };
+  tT = setTimeout(() => t.classList.add('hidden'), undo ? 8000 : 2500);
+}
+
+$('back').onclick = () => { S.view = 'home'; S.sel.clear(); render(); };
+$('who').onclick = () => { S.name = ''; render(); };
+
+async function load(){
+  if (API_URL.startsWith('KLISTRA')) {
+    $('app').innerHTML = `<div class="center">API_URL är inte inställd.<br>Klistra in Apps Script-URL:en överst i index.html.</div>`;
+    return;
+  }
+  const cached = LS.get('lb_ms_cache', null);
+  if (cached && !S.data) { S.data = cached; applyQueued(); render(); }
+  try {
+    await flush();
+    const d = await apiGet();
+    LS.set('lb_ms_cache', d);
+    S.data = d; applyQueued();
+    if (S.view === 'home') render();
+  } catch(e) {
+    if (!S.data) $('app').innerHTML = `<div class="center">Kunde inte ladda data.<br><small>${esc(e.message||e)}</small><br><br><button class="btn" onclick="load()">Försök igen</button></div>`;
+    else toast('Offline – visar senast hämtade data');
+  }
+}
+
+S.name = LS.get('lb_ms_name', '');
+showQ(); load();
+window.addEventListener('online', () => flush().then(load));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+setInterval(flush, 30000);
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>

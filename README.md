@@ -1,0 +1,37 @@
+# LB Maskinservice
+
+Servicechecklista för maskinerna på Lerumsboxen. Varje utförd uppgift loggas med datum, tid och namn i Google-kalkylarket **Maskinservice**.
+
+**App:** https://lerumsboxen.github.io/maskinservice/
+
+## Installera på telefonen
+- **iPhone (Safari):** öppna länken → Dela → *Lägg till på hemskärmen*
+- **Android (Chrome):** öppna länken → ⋮ → *Installera app*
+
+Appen fungerar även offline. Bockar som görs utan nät läggs i kö och skickas automatiskt när nätet är tillbaka.
+
+## Uppbyggnad
+| Fil | Vad |
+|---|---|
+| `index.html` | Hela appen (en fil) |
+| `manifest.webmanifest`, `sw.js`, `icons/` | PWA: installation, ikon, offline |
+| `apps-script/Code.gs` | Backend – klistras in i kalkylarkets Apps Script |
+
+### Kalkylarket
+- **Maskiner**: Typ, Nr, Aktiv, Notering
+- **Uppgifter**: Typ, Uppgift, Intervall (dagar), Ordning
+- **Logg**: en rad per utförd uppgift (skrivs av appen)
+- **Status**: översikt per maskin × uppgift (formler)
+
+Ändringar i Maskiner/Uppgifter syns i appen direkt. Kör *Maskinservice → Bygg om Status-fliken* för att uppdatera Status-fliken.
+
+## Backend (en gång)
+1. Kalkylarket → *Tillägg → Apps Script* → klistra in `apps-script/Code.gs`.
+2. Ladda om arket → *Maskinservice → Första installation*.
+3. *Driftsätt → Ny driftsättning → Webbapp*, Kör som: **Jag**, Åtkomst: **Alla**.
+4. Kopiera `/exec`-URL:en och klistra in den i `API_URL` överst i scriptet i `index.html`.
+
+Vid ändringar i `Code.gs`: *Driftsätt → Hantera driftsättningar → Redigera → Ny version* (då behålls samma URL).
+
+## Ny version av appen
+Bumpa `APP_VERSION` i `index.html` och `CACHE` i `sw.js`, annars kan telefonerna visa den gamla versionen.
