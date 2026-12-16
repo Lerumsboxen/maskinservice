@@ -56,8 +56,11 @@ jobs:
 
       - name: Lägg in Code.gs från repot
         run: |
-          rm -f /tmp/gas/Code.js /tmp/gas/Code.gs
-          cp apps-script/Code.gs /tmp/gas/Code.gs
+          # Filen heter "Kod" i Apps Script-projektet (svenskt standardnamn).
+          # Ta bort ev. Code-/Kod-filer så att koden bara finns en gång.
+          rm -f /tmp/gas/Code.js /tmp/gas/Code.gs /tmp/gas/Kod.js /tmp/gas/Kod.gs
+          cp apps-script/Code.gs /tmp/gas/Kod.gs
+          ls -la /tmp/gas
           # Säkerställ webbappsinställningarna (Kör som: Jag, Åtkomst: Alla)
           node -e '
             const fs=require("fs"), f="/tmp/gas/appsscript.json";
