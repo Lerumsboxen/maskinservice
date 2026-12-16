@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
-      SCRIPT_ID: ${{ vars.APPS_SCRIPT_ID }}
+      SCRIPT_ID: ${{ vars.APPS_SCRIPT_ID || '1wguF5JMG9hsVfw0rEFumytBBmN7ZmrNVNDpotwXfcHkjoM1-GxSg596p' }}
       DEPLOYMENT_ID: ${{ vars.APPS_SCRIPT_DEPLOYMENT_ID }}
     steps:
       - uses: actions/checkout@v4

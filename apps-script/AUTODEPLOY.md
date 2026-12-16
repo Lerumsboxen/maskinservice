@@ -30,12 +30,10 @@ Filen är en inloggning – dela den inte och lägg den aldrig i repot.
 3. Öppna `.clasprc.json` i en textredigerare, kopiera **hela** innehållet och klistra in som Secret.
 4. **Add secret**.
 
-## 4. Lägg in skript-ID:t
-1. Kalkylarket → *Tillägg → Apps Script* → kugghjulet **Projektinställningar** → kopiera **Skript-ID**.
-2. Gå till <https://github.com/lerumsboxen/maskinservice/settings/variables/actions>.
-3. **New repository variable** → Name: `APPS_SCRIPT_ID`, Value: skript-ID:t → **Add variable**.
-
-(Skript-ID:t är inte hemligt – du kan också bara skicka det till Claude.)
+## 4. Skript-ID
+Redan klart: skript-ID:t står i arbetsflödet. Byter du någon gång Apps Script-projekt, lägg in
+det nya som repository-variabeln `APPS_SCRIPT_ID` under
+<https://github.com/lerumsboxen/maskinservice/settings/variables/actions>.
 
 Driftsättnings-ID:t behövs inte: det läses ur `API_URL` i `index.html`. Vill du peka på en annan
 driftsättning, lägg till variabeln `APPS_SCRIPT_DEPLOYMENT_ID`.
