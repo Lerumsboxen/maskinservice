@@ -42,7 +42,7 @@ jobs:
         run: cp apps-script/Code.gs /tmp/Code.js && node --check /tmp/Code.js
 
       - name: Installera clasp
-        run: npm install -g @google/clasp@2.4.2
+        run: npm install -g @google/clasp@3.4.1
 
       - name: Logga in
         run: printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json && chmod 600 ~/.clasprc.json
@@ -56,6 +56,7 @@ jobs:
 
       - name: Lägg in Code.gs från repot
         run: |
+          rm -f /tmp/gas/Code.js /tmp/gas/Code.gs
           cp apps-script/Code.gs /tmp/gas/Code.gs
           # Säkerställ webbappsinställningarna (Kör som: Jag, Åtkomst: Alla)
           node -e '

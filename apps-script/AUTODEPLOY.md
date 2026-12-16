@@ -14,7 +14,7 @@ Du behöver Node.js (hämtas från <https://nodejs.org>, välj LTS). Öppna seda
 eller PowerShell (Windows) och kör:
 
 ```
-npx @google/clasp@2.4.2 login
+npx @google/clasp@3.4.1 login
 ```
 
 En webbläsare öppnas. Logga in med Google-kontot som äger kalkylarket **Maskinservice** och
