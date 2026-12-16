@@ -81,6 +81,14 @@ jobs:
         working-directory: /tmp/gas
         run: clasp deploy -i "$DEPLOYMENT_ID" -d "GitHub ${GITHUB_SHA::7}"
 
+      - name: Kontrollera att webbappen svarar
+        if: env.DEPLOYMENT_ID != ''
+        run: |
+          sleep 5
+          svar=$(curl -sSL "https://script.google.com/macros/s/$DEPLOYMENT_ID/exec?action=getData")
+          echo "${svar:0:200}"
+          echo "$svar" | grep -q '"ok":true' || { echo "::error::Webbappen svarar inte med ok:true – kontrollera Apps Script (Driftsätt → Hantera driftsättningar)."; exit 1; }
+
       - name: Städa
         if: always()
         run: rm -f ~/.clasprc.json
