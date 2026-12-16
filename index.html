@@ -28,6 +28,8 @@
   .tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 10px;text-align:center;cursor:pointer;position:relative}
   .tile b{display:block;font-size:26px}
   .tile span{font-size:12px;color:var(--mut)}
+  .tdots{display:flex;gap:4px;justify-content:center;margin-top:7px}
+  .tdots i{width:8px;height:8px;border-radius:50%}
   .dot{width:10px;height:10px;border-radius:50%;position:absolute;top:9px;right:9px}
   .s-ok{background:var(--ok)}.s-soon{background:var(--soon)}.s-late{background:var(--late)}.s-never{background:var(--never)}
   .legend{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-top:6px;flex-wrap:wrap}
@@ -65,7 +67,7 @@
 <script>
 // ===== Inställning: klistra in din Apps Script-webbapps /exec-URL här =====
 const API_URL = 'https://script.google.com/macros/s/AKfycbxuXvpuDIPAeX2YKA_6Ro_aAq0vBQyQIH6azJjJ_2YvD1oOEcVS8XKzT8LeAWJAWj4jqA/exec';
-const APP_VERSION = 'v1.0.0';
+const APP_VERSION = 'v1.0.1';
 
 const S = { data:null, view:'home', type:null, nr:null, sel:new Set(), name:'', allMode:false };
 const $ = id => document.getElementById(id);
@@ -161,13 +163,14 @@ function renderName(){
 
 function renderHome(){
   $('title').innerHTML = 'Maskinservice <small>Lerumsboxen</small>';
-  let h = `<div class="legend"><span><i class="s-late"></i>Försenad</span><span><i class="s-soon"></i>Snart</span><span><i class="s-ok"></i>OK</span><span><i class="s-never"></i>Aldrig gjord</span></div>`;
+  let h = `<p style="color:var(--mut);font-size:12px;margin:0 0 6px">Stora pricken = maskinens sämsta uppgift. Små prickar = varje uppgift.</p><div class="legend"><span><i class="s-late"></i>Försenad</span><span><i class="s-soon"></i>Snart</span><span><i class="s-ok"></i>OK</span><span><i class="s-never"></i>Aldrig gjord</span></div>`;
   types().forEach(type => {
     const ms = S.data.machines.filter(m => m.type === type);
     h += `<h2><span>${esc(type)}</span><button class="link" data-all="${encodeURIComponent(type)}">Alla ${ms.length} →</button></h2><div class="grid">`;
     ms.forEach(m => {
       h += `<div class="tile" data-type="${encodeURIComponent(type)}" data-nr="${encodeURIComponent(m.nr)}">
-        <div class="dot s-${worst(type, m.nr)}"></div><b>${esc(m.nr)}</b><span>${esc(type)}</span></div>`;
+        <div class="dot s-${worst(type, m.nr)}"></div><b>${esc(m.nr)}</b><span>${esc(type)}</span>
+        <div class="tdots">${tasksFor(type).map(t => { const st = status(type, m.nr, t); return `<i class="s-${st.cls}" title="${esc(t.task)}: ${st.label}"></i>`; }).join('')}</div></div>`;
     });
     h += `</div>`;
   });

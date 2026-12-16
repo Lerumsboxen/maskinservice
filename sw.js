@@ -1,5 +1,5 @@
 // Bumpa CACHE vid varje ny version så att telefonerna hämtar de nya filerna.
-const CACHE = 'lb-maskinservice-v1.0.0';
+const CACHE = 'lb-maskinservice-v1.0.1';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'favicon.png',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 

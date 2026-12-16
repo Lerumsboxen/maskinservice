@@ -49,7 +49,147 @@ function onOpen() {
     .createMenu('Maskinservice')
     .addItem('Första installation (skapa flikar)', 'setup')
     .addItem('Bygg om Status-fliken', 'buildStatus')
+    .addSeparator()
+    .addItem('Aktivera daglig påminnelse (ntfy)', 'enableReminder')
+    .addItem('Skicka påminnelse nu (test)', 'sendReminderNow')
+    .addItem('Stäng av påminnelse', 'disableReminder')
     .addToUi();
+}
+
+// ---------- Påminnelser via ntfy ----------
+
+const CONFIG_DEFAULTS = [
+  ['ntfy_server', 'https://ntfy.sh', 'Lämna som den är om ni inte kör egen ntfy-server'],
+  ['ntfy_topic', '', 'Ämnet som telefonerna prenumererar på i ntfy-appen. Håll det hemligt.'],
+  ['tid', 7, 'Klockslag (heltimme) för daglig påminnelse. Kör "Aktivera daglig påminnelse" igen efter ändring.'],
+  ['app_url', 'https://lerumsboxen.github.io/maskinservice/', 'Öppnas när man trycker på notisen'],
+  ['påminn_försenade', true, 'TRUE = påminn varje morgon så länge något är försenat. FALSE = bara den dag det blir dags.'],
+  ['mejl_reserv', '', 'Hit mejlas påminnelsen om ntfy inte går att nå. Tomt = ditt eget Google-konto.'],
+];
+
+function config_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('Config');
+  if (!sh) {
+    sh = ss.insertSheet('Config');
+    sh.getRange(1, 1, 1, 3).setValues([['Nyckel', 'Värde', 'Beskrivning']]);
+    styleHeader_(sh, 3, [160, 340, 520]);
+    sh.setFrozenRows(1);
+  }
+  const have = rows_(sh).map(r => String(r[0]));
+  CONFIG_DEFAULTS.forEach(d => {
+    if (have.indexOf(d[0]) !== -1) return;
+    const row = d.slice();
+    if (row[0] === 'ntfy_topic') row[1] = 'lerumsboxen-maskinservice-' + Utilities.getUuid().slice(0, 8);
+    sh.appendRow(row);
+  });
+  const cfg = {};
+  rows_(sh).forEach(r => { if (r[0] !== '') cfg[String(r[0])] = r[1]; });
+  return cfg;
+}
+
+function enableReminder() {
+  const cfg = config_();
+  disableReminder(true);
+  const hour = Math.max(0, Math.min(23, parseInt(cfg.tid, 10) || 7));
+  ScriptApp.newTrigger('dailyReminder').timeBased().everyDays(1).atHour(hour).inTimezone(TZ).create();
+  ui_('Daglig påminnelse aktiverad',
+    `Skickas varje dag ca kl ${hour}:00 till ntfy-ämnet:\n\n${cfg.ntfy_topic}\n\n` +
+    'Installera appen "ntfy" på telefonen → + → skriv in ämnet exakt så → Prenumerera.\n' +
+    'Testa sedan med "Skicka påminnelse nu".');
+}
+
+function disableReminder(silent) {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dailyReminder').forEach(t => ScriptApp.deleteTrigger(t));
+  if (silent !== true) ui_('Påminnelse avstängd', 'Inga fler dagliga notiser skickas.');
+}
+
+function sendReminderNow() {
+  const r = dailyReminder(true);
+  const what = r.real ? 'Påminnelse skickad' : 'Inget är dags idag, så en testnotis skickades';
+  ui_('Test', r.via === 'mejl'
+    ? what + ' – men ntfy gick inte att nå, så den mejlades i stället. Prova igen om en stund (se Körningslogg).'
+    : what + ' via ntfy – kolla telefonen.');
+}
+
+/** Körs dagligen av triggern. Returnerar {real, via}. */
+function dailyReminder(isTest) {
+  const cfg = config_();
+  if (!cfg.ntfy_topic) throw new Error('ntfy_topic saknas i Config-fliken');
+  const d = getData();
+  const repeat = cfg['påminn_försenade'] !== false && String(cfg['påminn_försenade']).toUpperCase() !== 'FALSE';
+  const today = dayNum_(new Date());
+
+  const dueToday = {}, overdue = {};
+  let never = 0;
+  d.machines.forEach(m => d.tasks.filter(t => t.type === m.type && t.interval > 0).forEach(t => {
+    const l = d.last[[m.type, m.nr, t.task].join('|')];
+    if (!l) { never++; return; }
+    const age = today - dayNum_(new Date(l.iso));
+    const k = t.task + ' – ' + m.type;
+    if (age === t.interval) (dueToday[k] = dueToday[k] || []).push(m.nr);
+    else if (age > t.interval && repeat) (overdue[k] = overdue[k] || []).push(m.nr);
+  }));
+
+  const fmtGroup = g => Object.keys(g).map(k => `• ${k} ${g[k].join(', ')}`).join('\n');
+  const parts = [];
+  if (Object.keys(dueToday).length) parts.push('Dags idag:\n' + fmtGroup(dueToday));
+  if (Object.keys(overdue).length) parts.push('Försenat:\n' + fmtGroup(overdue));
+  const n = [dueToday, overdue].reduce((a, g) => a + Object.keys(g).reduce((b, k) => b + g[k].length, 0), 0);
+
+  if (!n) {
+    let via = '';
+    if (isTest === true) via = ntfy_(cfg, 'Maskinservice – test', `Notiser fungerar ✓\nInget är dags idag.${never ? `\n(${never} uppgifter har aldrig loggats och räknas inte.)` : ''}`, 'white_check_mark', 3);
+    return { real: false, via: via };
+  }
+  const via = ntfy_(cfg, `Maskinservice: ${n} åtgärd${n > 1 ? 'er' : ''}`, parts.join('\n\n'), 'wrench', Object.keys(overdue).length ? 4 : 3);
+  return { real: true, via: via };
+}
+
+function ntfy_(cfg, title, message, tag, priority) {
+  const server = String(cfg.ntfy_server || 'https://ntfy.sh').replace(/\/+$/, '');
+  const body = { topic: String(cfg.ntfy_topic), title: title, message: message, tags: [tag], priority: priority };
+  if (cfg.app_url) {
+    body.click = String(cfg.app_url);
+    body.actions = [{ action: 'view', label: 'Öppna appen', url: String(cfg.app_url) }];
+  }
+  // Googles utgående IP-adresser blockeras ibland av ntfy.sh ("Adressen ej tillgänglig").
+  // Varje nytt försök går ofta via en annan IP, så vi provar några gånger.
+  let lastErr = '';
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      const res = UrlFetchApp.fetch(server, {
+        method: 'post', contentType: 'application/json; charset=utf-8',
+        payload: JSON.stringify(body), muteHttpExceptions: true,
+      });
+      const code = res.getResponseCode();
+      if (code < 300) return 'ntfy';
+      lastErr = 'HTTP ' + code + ': ' + res.getContentText().slice(0, 200);
+      if (code >= 400 && code < 500 && code !== 429) break; // fel i anropet – ingen idé att försöka igen
+    } catch (e) {
+      lastErr = String(e && e.message || e);
+    }
+    Logger.log('ntfy försök ' + attempt + ' misslyckades: ' + lastErr);
+    if (attempt < 4) Utilities.sleep(attempt * 3000);
+  }
+  // Reserv: mejla så att påminnelsen inte försvinner.
+  const to = String(cfg.mejl_reserv || Session.getEffectiveUser().getEmail() || '');
+  if (to) {
+    MailApp.sendEmail(to, title, message + (cfg.app_url ? '\n\nÖppna appen: ' + cfg.app_url : '') +
+      '\n\n(Skickat som mejl eftersom ntfy inte gick att nå: ' + lastErr + ')');
+    return 'mejl';
+  }
+  throw new Error('ntfy gick inte att nå: ' + lastErr);
+}
+
+/** Kalenderdag i Stockholmstid som heltal (för "dagar sedan"). */
+function dayNum_(d) {
+  const s = Utilities.formatDate(d, TZ, 'yyyy-MM-dd').split('-').map(Number);
+  return Math.round(Date.UTC(s[0], s[1] - 1, s[2]) / 864e5);
+}
+
+function ui_(title, msg) {
+  try { SpreadsheetApp.getUi().alert(title, msg, SpreadsheetApp.getUi().ButtonSet.OK); } catch (e) { Logger.log(title + ': ' + msg); }
 }
 
 /** Returnerar allt appen behöver: maskiner, uppgifter och senast utförd per maskin×uppgift. */
@@ -198,10 +338,13 @@ function buildStatus() {
       f.push([
         `=IFERROR(1/(1/MAXIFS(${SH.LOG}!$A:$A,${crit})),"")`,
         `=IF(E${r}="","",INT(NOW()-E${r}))`,
-        `=IF(E${r}="","Aldrig",IF(OR(D${r}="",D${r}=0),"OK",IF(F${r}>D${r},"Försenad",IF(F${r}>=D${r}*0.8,"Snart","OK"))))`,
+        `=IF(E${r}="","Aldrig",IF(OR(D${r}="",D${r}=0),"OK",IF(F${r}>D${r},"Försenad",IF(F${r}*5>=D${r}*4,"Snart","OK"))))`,
         `=IFERROR(INDEX(FILTER(${SH.LOG}!$E:$E,${SH.LOG}!$A:$A=E${r},${SH.LOG}!$B:$B=$A${r},${SH.LOG}!$C:$C=$B${r},${SH.LOG}!$D:$D=$C${r}),1),"")`,
       ]);
     }
+    // Arket kan ha svensk språkinställning (semikolon som argumentavgränsare) – anpassa formlerna.
+    const sep = /^(en|ja|zh|ko|he|th|ms|hi)/i.test(ss.getSpreadsheetLocale() || 'en') ? ',' : ';';
+    if (sep !== ',') f.forEach(row => row.forEach((x, j) => { row[j] = x.replace(/,/g, sep); }));
     sh.getRange(2, 5, f.length, 4).setFormulas(f);
     sh.getRange(2, 5, f.length, 1).setNumberFormat('yyyy-mm-dd hh:mm');
 

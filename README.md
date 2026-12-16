@@ -35,3 +35,13 @@ Vid ändringar i `Code.gs`: *Driftsätt → Hantera driftsättningar → Rediger
 
 ## Ny version av appen
 Bumpa `APP_VERSION` i `index.html` och `CACHE` i `sw.js`, annars kan telefonerna visa den gamla versionen.
+
+## Påminnelser (ntfy)
+Varje morgon skickas en push med det som är dags idag och det som är försenat.
+1. Kalkylarket → *Maskinservice → Aktivera daglig påminnelse (ntfy)*. Fliken **Config** skapas med ett hemligt ämnesnamn.
+2. Installera appen **ntfy** (App Store / Google Play) → **+** → skriv in ämnet från Config → Prenumerera.
+3. Testa med *Maskinservice → Skicka påminnelse nu (test)*.
+
+Inställningar (klockslag, om försenade ska påminnas varje dag, länk) ändras i Config. Ändrar du klockslaget: kör *Aktivera daglig påminnelse* igen.
+
+Se [CHANGELOG.md](CHANGELOG.md) för vad som ändrats i varje version.
