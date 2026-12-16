@@ -1,0 +1,79 @@
+# Skickar apps-script/Code.gs till kalkylarkets Apps Script och uppdaterar
+# webbappens driftsättning (samma /exec-URL) när Code.gs ändras på main.
+# Engångsinställning: se apps-script/AUTODEPLOY.md
+name: Apps Script – driftsätt Code.gs
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps-script/Code.gs']
+  workflow_dispatch:
+
+concurrency:
+  group: apps-script-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+      SCRIPT_ID: ${{ vars.APPS_SCRIPT_ID }}
+      DEPLOYMENT_ID: ${{ vars.APPS_SCRIPT_DEPLOYMENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Kontrollera inställningar
+        run: |
+          [ -n "$CLASPRC_JSON" ] || { echo "::error::Hemligheten CLASPRC_JSON saknas. Se apps-script/AUTODEPLOY.md"; exit 1; }
+          [ -n "$SCRIPT_ID" ]    || { echo "::error::Variabeln APPS_SCRIPT_ID saknas. Se apps-script/AUTODEPLOY.md"; exit 1; }
+          if [ -z "$DEPLOYMENT_ID" ]; then
+            # Driftsättnings-ID:t står i API_URL i index.html (.../macros/s/<ID>/exec)
+            DEPLOYMENT_ID=$(grep -oE "script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec" index.html | head -1 | sed -E 's#.*/s/([^/]+)/exec#\1#')
+            echo "DEPLOYMENT_ID=$DEPLOYMENT_ID" >> "$GITHUB_ENV"
+          fi
+          echo "Driftsättning: ${DEPLOYMENT_ID:-(ingen – bara push)}"
+
+      - name: Syntaxkontroll av Code.gs
+        run: cp apps-script/Code.gs /tmp/Code.js && node --check /tmp/Code.js
+
+      - name: Installera clasp
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: Logga in
+        run: printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json && chmod 600 ~/.clasprc.json
+
+      - name: Hämta nuvarande projekt (behåller manifest och ev. andra filer)
+        run: |
+          mkdir -p /tmp/gas && cd /tmp/gas
+          printf '{"scriptId":"%s","rootDir":".","fileExtension":"gs"}' "$SCRIPT_ID" > .clasp.json
+          clasp pull
+          ls -la
+
+      - name: Lägg in Code.gs från repot
+        run: |
+          cp apps-script/Code.gs /tmp/gas/Code.gs
+          # Säkerställ webbappsinställningarna (Kör som: Jag, Åtkomst: Alla)
+          node -e '
+            const fs=require("fs"), f="/tmp/gas/appsscript.json";
+            const m=JSON.parse(fs.readFileSync(f,"utf8"));
+            m.webapp = m.webapp || {executeAs:"USER_DEPLOYING", access:"ANYONE_ANONYMOUS"};
+            fs.writeFileSync(f, JSON.stringify(m,null,2));
+            console.log(JSON.stringify(m,null,2));'
+
+      - name: Skicka koden
+        working-directory: /tmp/gas
+        run: clasp push --force
+
+      - name: Driftsätt ny version (samma URL)
+        if: env.DEPLOYMENT_ID != ''
+        working-directory: /tmp/gas
+        run: clasp deploy -i "$DEPLOYMENT_ID" -d "GitHub ${GITHUB_SHA::7}"
+
+      - name: Städa
+        if: always()
+        run: rm -f ~/.clasprc.json

@@ -41,11 +41,13 @@ serviceuppgifter per maskin i en PWA; varje bock loggas med tid och namn i Googl
 ## Arbetsflöde vid ändringar
 1. **Frontend-ändring:** bumpa `APP_VERSION` i `index.html` **och** `CACHE` i `sw.js` (samma version),
    annars visar telefonerna gamla versionen. Uppdatera `CHANGELOG.md`.
-2. **Backend-ändring:** uppdatera `apps-script/Code.gs` och `CHANGELOG.md`. Det räcker **inte** att
-   pusha – Calle måste klistra in `Code.gs` i kalkylarkets Apps Script (Tillägg → Apps Script).
-   Nya `doGet`/`doPost`-funktioner kräver dessutom *Driftsätt → Hantera driftsättningar → Redigera →
-   Ny version*. Påminn alltid om detta och om eventuella menyval som ska köras
-   (t.ex. *Maskinservice → Bygg om Status-fliken*).
+2. **Backend-ändring:** uppdatera `apps-script/Code.gs` och `CHANGELOG.md`. När ändringen når `main`
+   skickar GitHub Action `.github/workflows/apps-script.yml` (clasp) koden till Apps Script och
+   uppdaterar driftsättningen (samma `/exec`-URL). Kräver engångsinställning enligt
+   `apps-script/AUTODEPLOY.md` (secret `CLASPRC_JSON`, variabel `APPS_SCRIPT_ID`) – är den inte gjord
+   måste Calle klistra in `Code.gs` för hand (Tillägg → Apps Script) och välja *Driftsätt → Hantera
+   driftsättningar → Redigera → Ny version*. Kontrollera efter push att körningen under Actions blev
+   grön. Menyval (t.ex. *Maskinservice → Bygg om Status-fliken*) körs inte automatiskt – påminn om dem.
 3. **Testa innan push:** `node --check` på scriptdelen av `index.html` och på `Code.gs`. För UI:
    kör sidan lokalt med en mockad `API_URL` (t.ex. Playwright med `page.route`) och ta skärmdump.
    Backendlogik kan testas i Node med `vm` och mockade `SpreadsheetApp`/`UrlFetchApp`/`Utilities`.

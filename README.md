@@ -15,7 +15,8 @@ Appen fungerar även offline. Bockar som görs utan nät läggs i kö och skicka
 |---|---|
 | `index.html` | Hela appen (en fil) |
 | `manifest.webmanifest`, `sw.js`, `icons/` | PWA: installation, ikon, offline |
-| `apps-script/Code.gs` | Backend – klistras in i kalkylarkets Apps Script |
+| `apps-script/Code.gs` | Backend – driftsätts automatiskt till kalkylarkets Apps Script |
+| `.github/workflows/apps-script.yml` | Skickar `Code.gs` till Apps Script vid push till `main` |
 
 ### Kalkylarket
 - **Maskiner**: Typ, Nr, Aktiv, Notering
@@ -31,7 +32,9 @@ Appen fungerar även offline. Bockar som görs utan nät läggs i kö och skicka
 3. *Driftsätt → Ny driftsättning → Webbapp*, Kör som: **Jag**, Åtkomst: **Alla**.
 4. Kopiera `/exec`-URL:en och klistra in den i `API_URL` överst i scriptet i `index.html`.
 
-Vid ändringar i `Code.gs`: *Driftsätt → Hantera driftsättningar → Redigera → Ny version* (då behålls samma URL).
+Vid ändringar i `Code.gs`: driftsätts automatiskt av GitHub när ändringen hamnar på `main`
+(engångsinställning i [apps-script/AUTODEPLOY.md](apps-script/AUTODEPLOY.md)). Manuellt alternativ:
+klistra in koden och välj *Driftsätt → Hantera driftsättningar → Redigera → Ny version* (då behålls samma URL).
 
 ## Ny version av appen
 Bumpa `APP_VERSION` i `index.html` och `CACHE` i `sw.js`, annars kan telefonerna visa den gamla versionen.
