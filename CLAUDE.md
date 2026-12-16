@@ -44,7 +44,8 @@ serviceuppgifter per maskin i en PWA; varje bock loggas med tid och namn i Googl
 2. **Backend-ändring:** uppdatera `apps-script/Code.gs` och `CHANGELOG.md`. När ändringen når `main`
    skickar GitHub Action `.github/workflows/apps-script.yml` (clasp) koden till Apps Script och
    uppdaterar driftsättningen (samma `/exec`-URL). Kräver engångsinställning enligt
-   `apps-script/AUTODEPLOY.md` (secret `CLASPRC_JSON`; skript-ID står i arbetsflödet) – är den inte gjord
+   `apps-script/AUTODEPLOY.md` (secret `CLASPRC_JSON`; skript-ID står i arbetsflödet). Filen heter `Kod.gs` i Apps Script-projektet
+   (bredvid `Index.html` och `appsscript.json`); arbetsflödet skriver repots `Code.gs` dit – är den inte gjord
    måste Calle klistra in `Code.gs` för hand (Tillägg → Apps Script) och välja *Driftsätt → Hantera
    driftsättningar → Redigera → Ny version*. Kontrollera efter push att körningen under Actions blev
    grön. Menyval (t.ex. *Maskinservice → Bygg om Status-fliken*) körs inte automatiskt – påminn om dem.

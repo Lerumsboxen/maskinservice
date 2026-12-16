@@ -47,8 +47,11 @@ driftsättning, lägg till variabeln `APPS_SCRIPT_DEPLOYMENT_ID`.
 - Det som körs automatiskt är *push + ny version av webbappen*. **Menyval** som
   *Maskinservice → Bygg om Status-fliken* måste fortfarande köras för hand i kalkylarket när
   ändringsloggen säger det.
-- Arbetsflödet hämtar först det som ligger i Apps Script och byter bara ut `Code.gs`.
-  Manifest och eventuella andra filer där behålls. Men ändringar som görs direkt i
-  Apps Script-redigeraren i `Code.gs` **skrivs över** – gör ändringar i repot i stället.
+- I Apps Script heter filen **`Kod.gs`** (repots `apps-script/Code.gs` skrivs dit).
+  Arbetsflödet hämtar först det som ligger i Apps Script och byter bara ut `Kod.gs`;
+  manifest och `Index.html` behålls. Ändringar som görs direkt i `Kod.gs` i
+  Apps Script-redigeraren **skrivs över** – gör ändringar i repot i stället.
+- Sist i `Kod.gs` står `// Driftsatt från GitHub <commit>` – så ser du vilken version som ligger där.
+- Efter driftsättning anropar arbetsflödet webbappen och blir rött om den inte svarar `ok:true`.
 - Om körningen misslyckas med `invalid_grant` har inloggningen gått ut (t.ex. byte av
   Google-lösenord). Gör om steg 2 och 3.

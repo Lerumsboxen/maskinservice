@@ -8,7 +8,8 @@ Appen (`index.html`/`sw.js`) och backend (`apps-script/Code.gs`) versioneras var
 - **Code.gs driftsätts automatiskt.** En GitHub Action skickar `apps-script/Code.gs` till
   kalkylarkets Apps Script och gör en ny version av webbappen (samma URL) varje gång filen
   ändras på `main`. Ingen mer inklistring för hand när engångsinställningen i
-  `apps-script/AUTODEPLOY.md` är gjord.
+  `apps-script/AUTODEPLOY.md` är gjord. Arbetsflödet kontrollerar efteråt att webbappen
+  svarar.
 
 ## App v1.0.1 · Backend v2 (uppdaterad) – 2026-12-16
 
