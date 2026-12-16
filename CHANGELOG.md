@@ -3,6 +3,25 @@
 Appen (`index.html`/`sw.js`) och backend (`apps-script/Code.gs`) versioneras var för sig.
 Ändringar i `Code.gs` måste klistras in i kalkylarkets Apps Script för att gälla.
 
+## App v1.1.0 · Backend v3 – 2026-12-16
+
+### App
+- **Att göra** överst på startsidan: det som är försenat, aldrig gjort eller snart dags,
+  grupperat per uppgift ("Olja kedja – Rodd 1, 2, 3 · 6 d försenad"), mest akut först.
+  Tryck på en rad för att bocka av uppgiften på flera maskiner på en gång.
+- **Felanmälan:** knappen *Felanmäl* på varje maskin. Man kan markera maskinen *ur drift*.
+  Öppna fel visas överst på startsidan och på maskinrutan tills någon markerar dem åtgärdade.
+- **Historik per maskin:** senaste loggningarna med kommentarer, felanmälningar och åtgärder.
+- **Instruktioner:** ⓘ-knapp vid uppgifter som har en instruktion (kolumn *Instruktion* i
+  fliken Uppgifter). Visas också överst när man bockar av från Att göra.
+- Tidsangivelser visar nu när uppgiften förfaller ("om 5 d", "3 d försenad").
+
+### Backend (Code.gs)
+- Ny flik **Fel** (skapas vid första felanmälan). Nya API-anrop `fault` och `fix`.
+- ntfy-notis direkt vid felanmälan (stängs av med `notis_felanmälan` = FALSE i Config).
+  Morgonpåminnelsen tar med öppna fel.
+- `getData` skickar även instruktioner, historik och fel.
+
 ## Driftsättning – 2026-12-16
 
 - **Code.gs driftsätts automatiskt.** En GitHub Action skickar `apps-script/Code.gs` till

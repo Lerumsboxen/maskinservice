@@ -11,17 +11,19 @@ serviceuppgifter per maskin i en PWA; varje bock loggas med tid och namn i Googl
 - **Backend:** `apps-script/Code.gs` – Apps Script bundet till kalkylarket (ID
   `1XaeEXeq1OFBMdqCzGxU1XXBG_mmxDsE3BqXFSxJLNYI`), driftsatt som webbapp (Kör som: Jag, Åtkomst: Alla).
   `API_URL` överst i scriptet i `index.html` pekar på dess `/exec`-URL.
-- **API:** `GET ?action=getData` → `{ok, data:{machines, tasks, last}}`.
-  `POST` med `Content-Type: text/plain` (undviker CORS-preflight): `{"action":"log",items,by,comment}`
-  eller `{"action":"undo",ids}`. Alla svar är `{ok:true,data}` / `{ok:false,error}`.
+- **API:** `GET ?action=getData` → `{ok, data:{machines, tasks, last, history, faults}}`.
+  `POST` med `Content-Type: text/plain` (undviker CORS-preflight): `{"action":"log",items,by,comment}`,
+  `{"action":"undo",ids}`, `{"action":"fault",id,ts,type,nr,text,down,by}` eller `{"action":"fix",id,ts,by,text}`. Alla svar är `{ok:true,data}` / `{ok:false,error}`.
 
 ## Kalkylarket
 - **Maskiner:** Typ | Nr | Aktiv (kryssruta) | Notering
-- **Uppgifter:** Typ | Uppgift | Intervall (dagar) | Ordning
+- **Uppgifter:** Typ | Uppgift | Intervall (dagar) | Ordning | Instruktion (visas via ⓘ i appen)
 - **Logg:** Tidsstämpel | Typ | Nr | Uppgift | Utförd av | Kommentar | Logg-ID (skrivs bara av appen)
+- **Fel:** Tidsstämpel | Typ | Nr | Beskrivning | Ur drift | Anmäld av | Status (Öppen/Åtgärdad) |
+  Åtgärdad | Åtgärdad av | Åtgärd | Fel-ID – skapas vid första felanmälan
 - **Status:** formler per maskin × uppgift, byggs av `buildStatus()`
 - **Config:** nyckel/värde för ntfy-påminnelser (`ntfy_server`, `ntfy_topic`, `tid`, `app_url`,
-  `påminn_försenade`, `mejl_reserv`). `ntfy_topic` är hemligt – skriv aldrig in det i repot.
+  `påminn_försenade`, `mejl_reserv`, `notis_felanmälan`). `ntfy_topic` är hemligt – skriv aldrig in det i repot.
 - **Blad1:** gamla TRUE/FALSE-checklistan – rör inte.
 
 ## Viktiga beteenden / fallgropar
@@ -30,7 +32,7 @@ serviceuppgifter per maskin i en PWA; varje bock loggas med tid och namn i Googl
   *sämsta* uppgiften; de små prickarna visar varje uppgift.
 - **Offlinekö:** appen skapar logg-ID och tidsstämpel själv, sparar i `localStorage`
   (`lb_ms_queue`, `lb_ms_undo`) och skickar när nätet finns. Servern hoppar över ID:n som redan
-  finns, så omsändning dubbelloggar inte.
+  finns, så omsändning dubbelloggar inte. Felanmälan/åtgärd går via samma kö (poster med `action`).
 - **Arket har språkinställning sv_SE:** formler via `setFormulas` måste ha `;` som avgränsare.
   `buildStatus()` väljer avgränsare utifrån `getSpreadsheetLocale()`. Undvik decimaltal i formler.
 - **ntfy.sh blockerar ibland Googles IP-adresser** ("Adressen ej tillgänglig"). `ntfy_()` försöker

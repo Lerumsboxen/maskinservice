@@ -20,8 +20,9 @@ Appen fungerar även offline. Bockar som görs utan nät läggs i kö och skicka
 
 ### Kalkylarket
 - **Maskiner**: Typ, Nr, Aktiv, Notering
-- **Uppgifter**: Typ, Uppgift, Intervall (dagar), Ordning
+- **Uppgifter**: Typ, Uppgift, Intervall (dagar), Ordning, Instruktion (visas via ⓘ i appen)
 - **Logg**: en rad per utförd uppgift (skrivs av appen)
+- **Fel**: felanmälningar från appen – öppna fel visas överst tills de markeras åtgärdade
 - **Status**: översikt per maskin × uppgift (formler)
 
 Ändringar i Maskiner/Uppgifter syns i appen direkt. Kör *Maskinservice → Bygg om Status-fliken* för att uppdatera Status-fliken.

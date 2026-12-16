@@ -50,6 +50,32 @@
   .toast a{font-weight:700;text-decoration:underline;cursor:pointer}
   .center{text-align:center;color:var(--mut);padding:50px 0}
   .link{background:none;border:none;color:var(--mut);font-size:13px;text-decoration:underline;cursor:pointer;padding:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
+  .todo{display:flex;align-items:center;gap:12px;cursor:pointer}
+  .todo .t{flex:1;min-width:0}
+  .todo .t div{font-weight:600}
+  .todo .t small{color:var(--mut)}
+  .allok{border-color:var(--ok);color:var(--ok);text-align:center;font-weight:600}
+  .fault{border-color:var(--late);background:#2a1517}
+  .fault.minor{border-color:var(--soon);background:#2a2214}
+  .fault b{display:block}
+  .fault small{color:var(--mut)}
+  .fault .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .tile.has-fault{border-color:var(--soon)}
+  .tile.is-down{border-color:var(--late);background:#2a1517}
+  .flag{display:block;font-size:10px;font-weight:700;letter-spacing:.5px;margin-top:5px;color:var(--soon)}
+  .tile.is-down .flag{color:var(--late)}
+  .ibtn{background:none;border:1px solid var(--line);color:var(--mut);border-radius:50%;width:28px;height:28px;flex:none;font:600 14px/1 serif;font-style:italic;cursor:pointer}
+  .infobox{background:#14161a;border:1px solid var(--line);border-top:none;border-radius:0 0 12px 12px;margin:-10px 0 8px;padding:12px;font-size:14px;color:#d6d8db;white-space:pre-wrap}
+  .infotop{background:#14161a;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px;color:#d6d8db;white-space:pre-wrap;margin-bottom:8px}
+  .hist{border-left:2px solid var(--line);padding:2px 0 10px 12px;margin-left:4px;font-size:14px}
+  .hist small{color:var(--mut);display:block}
+  .hist i{color:#d6d8db}
+  .hist.h-fault{border-color:var(--late)}
+  .hist.h-fix{border-color:var(--ok)}
+  .row{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px}
+  .row input{width:22px;height:22px;flex:none}
+  .btn.warn{border-color:var(--late);color:#ffb3b5}
   .hidden{display:none!important}
 </style>
 </head>
@@ -67,12 +93,14 @@
 <script>
 // ===== Inställning: klistra in din Apps Script-webbapps /exec-URL här =====
 const API_URL = 'https://script.google.com/macros/s/AKfycbxuXvpuDIPAeX2YKA_6Ro_aAq0vBQyQIH6azJjJ_2YvD1oOEcVS8XKzT8LeAWJAWj4jqA/exec';
-const APP_VERSION = 'v1.0.1';
+const APP_VERSION = 'v1.1.0';
 
-const S = { data:null, view:'home', type:null, nr:null, sel:new Set(), name:'', allMode:false };
+const S = { data:null, view:'home', type:null, nr:null, task:null, sel:new Set(), name:'', allMode:false, todoAll:false, histAll:false, back:'home' };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const enc = encodeURIComponent, dec = decodeURIComponent;
 const key = (t,n,task) => [t,n,task].join('|');
+const mkey = (t,n) => [t,n].join('|');
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
@@ -80,6 +108,7 @@ const LS = {
 const uid = () => Math.random().toString(36).slice(2, 10);
 const two = n => String(n).padStart(2, '0');
 const label = d => `${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+const short = l => l ? `${+l.slice(8,10)}/${+l.slice(5,7)} ${l.slice(11,16)}` : '';
 
 // ---------- API ----------
 async function apiGet(){
@@ -92,13 +121,14 @@ async function apiPost(body){
 }
 
 // ---------- Offlinekö ----------
-// Varje bock sparas först lokalt och skickas sedan. Misslyckas det ligger den kvar och skickas när nätet är tillbaka.
-let queue = LS.get('lb_ms_queue', []);   // [{items:[{type,nr,task,id,ts}], by, comment}]
+// Allt sparas först lokalt och skickas sedan. Misslyckas det ligger det kvar och skickas när nätet är tillbaka.
+// Köposter: loggning {items, by, comment} eller {action:'fault'|'fix', ...}
+let queue = LS.get('lb_ms_queue', []);
 let undoQueue = LS.get('lb_ms_undo', []); // [id]
 let flushing = false;
 function saveQ(){ LS.set('lb_ms_queue', queue); LS.set('lb_ms_undo', undoQueue); showQ(); }
 function showQ(){
-  const n = queue.reduce((a, b) => a + b.items.length, 0) + undoQueue.length;
+  const n = queue.reduce((a, b) => a + (b.items ? b.items.length : 1), 0) + undoQueue.length;
   $('q').textContent = n + ' i kö'; $('q').classList.toggle('hidden', !n);
 }
 async function flush(){
@@ -107,47 +137,91 @@ async function flush(){
   try {
     while (queue.length) {
       const b = queue[0];
-      await apiPost({ action:'log', items:b.items, by:b.by, comment:b.comment });
+      await apiPost(b.items ? { action:'log', items:b.items, by:b.by, comment:b.comment } : b);
       queue.shift(); saveQ();
     }
     if (undoQueue.length) { await apiPost({ action:'undo', ids:undoQueue }); undoQueue = []; saveQ(); }
   } catch(e) { /* försök igen senare */ }
   finally { flushing = false; }
 }
+function normalize(d){
+  d.history = d.history || {}; d.faults = d.faults || [];
+  d.tasks.forEach(t => { t.info = t.info || ''; });
+  return d;
+}
+function addHistory(it, by, comment, iso){
+  const mk = mkey(it.type, it.nr), h = S.data.history[mk] = S.data.history[mk] || [];
+  if (h.some(x => x.id === it.id)) return;
+  h.unshift({ iso, label:label(new Date(iso)), task:it.task, by, comment, id:it.id });
+}
 function applyQueued(){
-  queue.forEach(b => b.items.forEach(it => {
-    const k = key(it.type, it.nr, it.task), cur = S.data.last[k];
-    if (!cur || new Date(it.ts) > new Date(cur.iso)) S.data.last[k] = { iso:it.ts, label:label(new Date(it.ts)), by:b.by, id:it.id };
-  }));
+  queue.forEach(b => {
+    if (b.items) b.items.forEach(it => {
+      const k = key(it.type, it.nr, it.task), cur = S.data.last[k];
+      if (!cur || new Date(it.ts) > new Date(cur.iso)) S.data.last[k] = { iso:it.ts, label:label(new Date(it.ts)), by:b.by, id:it.id };
+      addHistory(it, b.by, b.comment, it.ts);
+    });
+    else if (b.action === 'fault' && !S.data.faults.some(f => f.id === b.id)) S.data.faults.unshift(localFault(b));
+    else if (b.action === 'fix') markFixed(b);
+  });
+}
+function localFault(b){
+  return { id:b.id, type:b.type, nr:String(b.nr), text:b.text, down:!!b.down, by:b.by, iso:b.ts, label:label(new Date(b.ts)), status:'open', fixedLabel:'', fixedBy:'', fix:'' };
+}
+function markFixed(b){
+  const f = S.data.faults.find(x => x.id === b.id);
+  if (f) Object.assign(f, { status:'fixed', fixedIso:b.ts, fixedLabel:label(new Date(b.ts)), fixedBy:b.by, fix:b.text || '' });
 }
 
 // ---------- Status ----------
 function status(type, nr, task){
   const l = S.data.last[key(type,nr,task.task)];
-  if (!l) return { cls:'never', label:'Aldrig', l:null };
+  if (!l) return { cls:'never', label:'Aldrig', l:null, over:1e6 };
   const days = Math.floor((Date.now() - new Date(l.iso)) / 864e5);
   const lbl = days === 0 ? 'Idag' : days + ' d';
-  if (!task.interval) return { cls:'ok', label:lbl, l };
+  if (!task.interval) return { cls:'ok', label:lbl, l, over:-1e6 };
   const cls = days > task.interval ? 'late' : days >= task.interval*0.8 ? 'soon' : 'ok';
-  return { cls, label:lbl, l };
+  return { cls, label:lbl, l, over:days - task.interval };
 }
 const rank = { late:3, never:2, soon:1, ok:0 };
 const tasksFor = type => S.data.tasks.filter(t => t.type === type);
 const types = () => [...new Set(S.data.machines.map(m => m.type))];
 const nrsFor = type => S.data.machines.filter(m => m.type === type).map(m => m.nr);
+const openFaults = (type, nr) => S.data.faults.filter(f => f.status === 'open' && (!type || (f.type === type && f.nr === String(nr))));
 function worst(type, nr){
   let w = 'ok';
   tasksFor(type).forEach(t => { const c = status(type,nr,t).cls; if (rank[c] > rank[w]) w = c; });
   return w;
+}
+function dueText(cls, over){
+  if (cls === 'never') return 'Aldrig gjord';
+  if (cls === 'late') return `${over} d försenad`;
+  return over === 0 ? 'Dags idag' : `Om ${-over} d`;
+}
+
+/** Att göra: grupperat per typ + uppgift + status, mest akut först. */
+function todoGroups(){
+  const g = {};
+  S.data.machines.forEach(m => tasksFor(m.type).forEach(t => {
+    if (!t.interval) return;
+    const st = status(m.type, m.nr, t);
+    if (st.cls === 'ok') return;
+    const k = [m.type, t.task, st.cls].join('|');
+    const e = g[k] || (g[k] = { type:m.type, task:t.task, cls:st.cls, nrs:[], over:-1e9 });
+    e.nrs.push(m.nr); e.over = Math.max(e.over, st.over);
+  }));
+  return Object.values(g).sort((a, b) => rank[b.cls] - rank[a.cls] || b.over - a.over);
 }
 
 // ---------- Vyer ----------
 function render(){
   $('who').textContent = S.name ? S.name + ' ✎' : '';
   $('back').classList.toggle('hidden', S.view === 'home' || !S.name);
-  $('bar').classList.toggle('hidden', S.view !== 'machine' || !S.name);
+  $('bar').classList.toggle('hidden', S.view === 'home' || !S.name);
   if (!S.name) return renderName();
   if (S.view === 'home') return renderHome();
+  if (S.view === 'todo') return renderTodo();
+  if (S.view === 'fault') return renderFaultForm();
   return renderMachine();
 }
 
@@ -161,30 +235,84 @@ function renderName(){
   $('nmok').onclick = () => { const v = $('nm').value.trim(); if (!v) return; S.name = v; LS.set('lb_ms_name', v); render(); };
 }
 
+function faultCard(f, withMachine){
+  return `<div class="card fault ${f.down ? '' : 'minor'}" ${withMachine ? `data-ft="${enc(f.type)}" data-fn="${enc(f.nr)}" style="cursor:pointer"` : ''}>
+    <b>${f.down ? '⛔ UR DRIFT' : '⚠ Felanmält'}${withMachine ? ` · ${esc(f.type)} ${esc(f.nr)}` : ''}</b>
+    <div style="margin:4px 0">${esc(f.text)}</div>
+    <small>${esc(short(f.label))} · ${esc(f.by)}</small>
+    ${withMachine ? '' : `<div class="acts"><button class="btn" data-fix="${enc(f.id)}">✓ Markera åtgärdat</button></div>
+      <div class="hidden" id="fx-${esc(f.id)}"><textarea placeholder="Vad gjordes? (valfritt)"></textarea>
+      <div class="acts"><button class="btn pri" data-fixok="${enc(f.id)}">Spara åtgärd</button></div></div>`}
+  </div>`;
+}
+
 function renderHome(){
   $('title').innerHTML = 'Maskinservice <small>Lerumsboxen</small>';
-  let h = `<p style="color:var(--mut);font-size:12px;margin:0 0 6px">Stora pricken = maskinens sämsta uppgift. Små prickar = varje uppgift.</p><div class="legend"><span><i class="s-late"></i>Försenad</span><span><i class="s-soon"></i>Snart</span><span><i class="s-ok"></i>OK</span><span><i class="s-never"></i>Aldrig gjord</span></div>`;
+  let h = '';
+  const faults = openFaults();
+  if (faults.length) {
+    h += `<h2><span>Felanmält (${faults.length})</span></h2>`;
+    faults.sort((a, b) => (b.down - a.down)).forEach(f => h += faultCard(f, true));
+  }
+  const groups = todoGroups(), shown = S.todoAll ? groups : groups.slice(0, 6);
+  h += `<h2><span>Att göra</span>${groups.length > 6 ? `<button class="link" id="todoall">${S.todoAll ? 'Visa färre' : `Visa alla (${groups.length})`}</button>` : ''}</h2>`;
+  if (!groups.length) h += `<div class="card allok">✓ Allt är i fas</div>`;
+  shown.forEach(g => {
+    const n = nrsFor(g.type).length;
+    const which = g.nrs.length === n && n > 1 ? `alla ${n}` : g.nrs.join(', ');
+    h += `<div class="card todo" data-tt="${enc(g.type)}" data-tk="${enc(g.task)}" data-tn="${enc(g.nrs.join(','))}">
+      <div class="t"><div>${esc(g.task)}</div><small>${esc(g.type)} ${esc(which)}</small></div>
+      <span class="pill s-${g.cls}">${esc(dueText(g.cls, g.over))}</span></div>`;
+  });
+  h += `<h2><span>Maskiner</span></h2>
+    <p style="color:var(--mut);font-size:12px;margin:0 0 6px">Stora pricken = maskinens sämsta uppgift. Små prickar = varje uppgift.</p><div class="legend"><span><i class="s-late"></i>Försenad</span><span><i class="s-soon"></i>Snart</span><span><i class="s-ok"></i>OK</span><span><i class="s-never"></i>Aldrig gjord</span></div>`;
   types().forEach(type => {
     const ms = S.data.machines.filter(m => m.type === type);
-    h += `<h2><span>${esc(type)}</span><button class="link" data-all="${encodeURIComponent(type)}">Alla ${ms.length} →</button></h2><div class="grid">`;
+    h += `<h2><span>${esc(type)}</span><button class="link" data-all="${enc(type)}">Alla ${ms.length} →</button></h2><div class="grid">`;
     ms.forEach(m => {
-      h += `<div class="tile" data-type="${encodeURIComponent(type)}" data-nr="${encodeURIComponent(m.nr)}">
+      const fs = openFaults(type, m.nr), down = fs.some(f => f.down);
+      h += `<div class="tile ${down ? 'is-down' : fs.length ? 'has-fault' : ''}" data-type="${enc(type)}" data-nr="${enc(m.nr)}">
         <div class="dot s-${worst(type, m.nr)}"></div><b>${esc(m.nr)}</b><span>${esc(type)}</span>
-        <div class="tdots">${tasksFor(type).map(t => { const st = status(type, m.nr, t); return `<i class="s-${st.cls}" title="${esc(t.task)}: ${st.label}"></i>`; }).join('')}</div></div>`;
+        <div class="tdots">${tasksFor(type).map(t => { const st = status(type, m.nr, t); return `<i class="s-${st.cls}" title="${esc(t.task)}: ${st.label}"></i>`; }).join('')}</div>
+        ${down ? '<span class="flag">UR DRIFT</span>' : fs.length ? '<span class="flag">⚠ FEL</span>' : ''}</div>`;
     });
     h += `</div>`;
   });
   h += `<p style="color:var(--mut);font-size:11px;text-align:center;margin-top:30px">${APP_VERSION}</p>`;
   $('app').innerHTML = h;
-  document.querySelectorAll('.tile').forEach(el => el.onclick = () =>
-    open_(decodeURIComponent(el.dataset.type), decodeURIComponent(el.dataset.nr), false));
-  document.querySelectorAll('[data-all]').forEach(el => el.onclick = () =>
-    open_(decodeURIComponent(el.dataset.all), null, true));
+  document.querySelectorAll('.tile').forEach(el => el.onclick = () => open_(dec(el.dataset.type), dec(el.dataset.nr), false));
+  document.querySelectorAll('[data-ft]').forEach(el => el.onclick = () => open_(dec(el.dataset.ft), dec(el.dataset.fn), false));
+  document.querySelectorAll('[data-all]').forEach(el => el.onclick = () => open_(dec(el.dataset.all), null, true));
+  document.querySelectorAll('[data-tt]').forEach(el => el.onclick = () => openTodo(dec(el.dataset.tt), dec(el.dataset.tk), dec(el.dataset.tn).split(',')));
+  if ($('todoall')) $('todoall').onclick = () => { S.todoAll = !S.todoAll; renderHome(); };
 }
 
 function open_(type, nr, all){
-  S.view = 'machine'; S.type = type; S.nr = nr; S.allMode = all; S.sel.clear();
+  S.view = 'machine'; S.type = type; S.nr = nr; S.allMode = all; S.sel.clear(); S.histAll = false;
   render(); window.scrollTo(0,0);
+}
+function openTodo(type, task, nrs){
+  S.view = 'todo'; S.type = type; S.task = task; S.sel = new Set(nrs);
+  render(); window.scrollTo(0,0);
+}
+
+function taskRow(i, t, sub, pill, selected){
+  return `<div class="task ${selected?'sel':''}" data-i="${esc(i)}"><div class="chk">${selected?'✓':''}</div>
+    <div class="t"><div>${esc(t)}</div><small>${sub}</small></div>${pill}</div>`;
+}
+function infoBtn(t, idx){
+  return t.info ? `<button class="ibtn" data-info="${idx}" aria-label="Instruktion">i</button>` : '';
+}
+function bindInfo(){
+  document.querySelectorAll('[data-info]').forEach(b => b.onclick = e => {
+    e.stopPropagation(); $('info-' + b.dataset.info).classList.toggle('hidden');
+  });
+}
+function bindSelect(onChange){
+  document.querySelectorAll('.task').forEach(el => el.onclick = () => {
+    const i = el.dataset.i; S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i);
+    el.classList.toggle('sel'); el.querySelector('.chk').textContent = S.sel.has(i) ? '✓' : ''; onChange();
+  });
 }
 
 function renderMachine(){
@@ -194,37 +322,81 @@ function renderMachine(){
   const m = !all && S.data.machines.find(x => x.type === type && x.nr === S.nr);
   let h = '';
   if (m && m.note) h += `<p style="color:var(--mut)">${esc(m.note)}</p>`;
-  if (all) h += `<p style="color:var(--mut);font-size:14px">Valda uppgifter loggas på samtliga ${esc(type)} (${nrs.join(', ')}).</p>`;
+  if (!all) {
+    openFaults(type, S.nr).forEach(f => h += faultCard(f, false));
+    h += `<button class="btn warn" id="rep" style="width:100%;margin-top:4px">⚠ Felanmäl ${esc(type)} ${esc(S.nr)}</button>`;
+  }
+  if (all) h += `<p style="color:var(--mut);font-size:14px">Valda uppgifter loggas på samtliga ${esc(type)} (${esc(nrs.join(', '))}).</p>`;
   h += `<h2><span>Uppgifter</span><button class="link" id="selall">Markera alla</button></h2>`;
   tasksFor(type).forEach((t, i) => {
-    let sub, pill;
+    let sub, cls, lbl;
     if (all) {
       const st = nrs.map(n => status(type, n, t));
       const w = st.reduce((a, s) => rank[s.cls] > rank[a.cls] ? s : a, st[0]);
       const late = st.filter(s => s.cls === 'late' || s.cls === 'never').length;
       sub = late ? `${late} av ${nrs.length} försenade/aldrig gjorda` : 'Alla OK';
-      pill = `<span class="pill s-${w.cls}">${w.label}</span>`;
+      cls = w.cls; lbl = w.label;
     } else {
       const s = status(type, S.nr, t);
-      sub = s.l ? `Senast ${s.l.label}${s.l.by ? ' · ' + esc(s.l.by) : ''}` : 'Aldrig loggad';
-      pill = `<span class="pill s-${s.cls}">${s.label}</span>`;
+      sub = s.l ? `Senast ${esc(short(s.l.label))}${s.l.by ? ' · ' + esc(s.l.by) : ''}` : 'Aldrig loggad';
+      cls = s.cls; lbl = s.label;
+      if (t.interval && s.l) sub += ` · ${esc(dueText(s.cls, s.over).toLowerCase())}`;
     }
     if (t.interval) sub += ` · var ${t.interval}:e dag`;
-    h += `<div class="task ${S.sel.has(i)?'sel':''}" data-i="${i}"><div class="chk">${S.sel.has(i)?'✓':''}</div>
-      <div class="t"><div>${esc(t.task)}</div><small>${sub}</small></div>${pill}</div>`;
+    const pill = `${infoBtn(t, i)}<span class="pill s-${cls}">${esc(lbl)}</span>`;
+    h += taskRow(i, t.task, sub, pill, S.sel.has(String(i)));
+    if (t.info) h += `<div class="infobox hidden" id="info-${i}">${esc(t.info)}</div>`;
   });
   h += `<h2>Kommentar (valfri)</h2><textarea id="cmt" placeholder="T.ex. bytte batteri, kedjan slak…"></textarea>`;
+  if (!all) h += historyHtml(type, S.nr);
   $('app').innerHTML = h;
-  document.querySelectorAll('.task').forEach(el => el.onclick = () => {
-    const i = +el.dataset.i; S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i);
-    el.classList.toggle('sel'); el.querySelector('.chk').textContent = S.sel.has(i) ? '✓' : ''; upd();
-  });
+  bindSelect(upd); bindInfo(); bindFaultActions();
+  if ($('rep')) $('rep').onclick = () => { S.view = 'fault'; render(); window.scrollTo(0,0); };
+  if ($('histmore')) $('histmore').onclick = () => { const c = $('cmt').value; S.histAll = !S.histAll; renderMachine(); $('cmt').value = c; };
   $('selall').onclick = () => {
     const ts = tasksFor(type), allSel = S.sel.size === ts.length, c = $('cmt').value;
-    S.sel.clear(); if (!allSel) ts.forEach((_, i) => S.sel.add(i));
+    S.sel.clear(); if (!allSel) ts.forEach((_, i) => S.sel.add(String(i)));
     renderMachine(); $('cmt').value = c;
   };
+  $('save').onclick = saveMachine;
   upd();
+}
+
+function historyHtml(type, nr){
+  const ev = [];
+  const groups = {};
+  (S.data.history[mkey(type, nr)] || []).forEach(h => {
+    const k = [h.label, h.by, h.comment].join('|');
+    if (!groups[k]) { groups[k] = { iso:h.iso, label:h.label, by:h.by, comment:h.comment, tasks:[] }; ev.push(groups[k]); }
+    if (groups[k].tasks.indexOf(h.task) === -1) groups[k].tasks.push(h.task);
+  });
+  S.data.faults.filter(f => f.type === type && f.nr === String(nr)).forEach(f => {
+    ev.push({ iso:f.iso, label:f.label, by:f.by, kind:'fault', text:f.text, down:f.down });
+    if (f.status === 'fixed') ev.push({ iso:f.fixedIso || f.iso, label:f.fixedLabel, by:f.fixedBy, kind:'fix', text:f.fix, orig:f.text });
+  });
+  ev.sort((a, b) => (a.iso < b.iso ? 1 : a.iso > b.iso ? -1 : 0));
+  let h = `<h2><span>Historik</span>${ev.length > 8 ? `<button class="link" id="histmore">${S.histAll ? 'Visa färre' : `Visa alla (${ev.length})`}</button>` : ''}</h2>`;
+  if (!ev.length) return h + `<p style="color:var(--mut);font-size:14px">Inget loggat än.</p>`;
+  (S.histAll ? ev : ev.slice(0, 8)).forEach(e => {
+    if (e.kind === 'fault') h += `<div class="hist h-fault"><small>${esc(short(e.label))} · ${esc(e.by)}</small>${e.down ? '⛔ Ur drift' : '⚠ Felanmälan'}: <i>${esc(e.text)}</i></div>`;
+    else if (e.kind === 'fix') h += `<div class="hist h-fix"><small>${esc(short(e.label))} · ${esc(e.by)}</small>✓ Åtgärdat: ${esc(e.orig)}${e.text ? ` – <i>${esc(e.text)}</i>` : ''}</div>`;
+    else h += `<div class="hist"><small>${esc(short(e.label))} · ${esc(e.by)}</small>${esc(e.tasks.join(', '))}${e.comment ? `<br><i>”${esc(e.comment)}”</i>` : ''}</div>`;
+  });
+  return h;
+}
+
+function bindFaultActions(){
+  document.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => {
+    const box = $('fx-' + dec(b.dataset.fix)); box.classList.remove('hidden'); b.classList.add('hidden');
+    box.querySelector('textarea').focus();
+  });
+  document.querySelectorAll('[data-fixok]').forEach(b => b.onclick = () => {
+    const id = dec(b.dataset.fixok), text = $('fx-' + id).querySelector('textarea').value.trim();
+    const op = { action:'fix', id, ts:new Date().toISOString(), by:S.name, text };
+    markFixed(op); queue.push(op); saveQ(); flush();
+    const c = $('cmt') ? $('cmt').value : ''; renderMachine(); if ($('cmt')) $('cmt').value = c;
+    toast('✓ Markerat som åtgärdat');
+  });
 }
 
 function upd(){
@@ -233,16 +405,70 @@ function upd(){
   $('save').textContent = n ? `Logga utfört (${n * mult})` : 'Välj uppgifter';
 }
 
-$('save').onclick = () => {
+function renderTodo(){
+  const type = S.type, t = S.data.tasks.find(x => x.type === type && x.task === S.task);
+  if (!t) { S.view = 'home'; return render(); }
+  $('title').textContent = `${t.task} – ${type}`;
+  let h = '';
+  if (t.info) h += `<div class="infotop"><b>Så gör du</b><br>${esc(t.info)}</div>`;
+  h += `<h2><span>Maskiner</span><button class="link" id="selall">Markera alla</button></h2>`;
+  nrsFor(type).forEach(nr => {
+    const s = status(type, nr, t);
+    const fs = openFaults(type, nr), down = fs.some(f => f.down);
+    let sub = s.l ? `Senast ${esc(short(s.l.label))}${s.l.by ? ' · ' + esc(s.l.by) : ''}` : 'Aldrig loggad';
+    if (down) sub += ' · <b style="color:var(--late)">UR DRIFT</b>'; else if (fs.length) sub += ' · ⚠ felanmäld';
+    const pill = `<span class="pill s-${s.cls}">${esc(t.interval ? dueText(s.cls, s.over) : s.label)}</span>`;
+    h += taskRow(nr, `${type} ${nr}`, sub, pill, S.sel.has(nr));
+  });
+  h += `<h2>Kommentar (valfri)</h2><textarea id="cmt" placeholder="T.ex. kedjan slak på nr 3…"></textarea>`;
+  $('app').innerHTML = h;
+  const updT = () => { const n = S.sel.size; $('save').disabled = !n; $('save').textContent = n ? `Logga utfört (${n})` : 'Välj maskiner'; };
+  bindSelect(updT);
+  $('selall').onclick = () => {
+    const nrs = nrsFor(type), allSel = S.sel.size === nrs.length, c = $('cmt').value;
+    S.sel = new Set(allSel ? [] : nrs); renderTodo(); $('cmt').value = c;
+  };
+  $('save').onclick = () => logItems([...S.sel].map(nr => ({ type, nr, task:t.task })));
+  updT();
+}
+
+function renderFaultForm(){
+  $('title').textContent = `Felanmäl ${S.type} ${S.nr}`;
+  $('app').innerHTML = `<h2>Vad är fel?</h2>
+    <textarea id="ftxt" style="min-height:110px" placeholder="T.ex. kedjan hoppar, skärmen tänds inte, sitsen glappar…"></textarea>
+    <label class="row"><input type="checkbox" id="fdown"> Maskinen kan inte användas (ur drift)</label>
+    <p style="color:var(--mut);font-size:13px">Felet visas överst i appen tills någon markerar det som åtgärdat.</p>`;
+  $('save').disabled = false; $('save').textContent = 'Skicka felanmälan';
+  $('save').onclick = () => {
+    const text = $('ftxt').value.trim();
+    if (!text) { $('ftxt').focus(); return toast('Beskriv felet först'); }
+    const op = { action:'fault', id:uid(), ts:new Date().toISOString(), type:S.type, nr:S.nr, text, down:$('fdown').checked, by:S.name };
+    S.data.faults.unshift(localFault(op)); queue.push(op); saveQ(); flush();
+    S.view = 'machine'; render(); window.scrollTo(0,0);
+    toast(op.down ? '⛔ Markerad ur drift' : '⚠ Felanmälan skickad');
+  };
+  $('ftxt').focus();
+}
+
+function saveMachine(){
   const ts = tasksFor(S.type), nrs = S.allMode ? nrsFor(S.type) : [S.nr];
-  const now = new Date(), iso = now.toISOString();
   const items = [];
-  nrs.forEach(nr => [...S.sel].forEach(i => items.push({ type:S.type, nr, task:ts[i].task, id:uid(), ts:iso })));
+  nrs.forEach(nr => [...S.sel].forEach(i => items.push({ type:S.type, nr, task:ts[+i].task })));
+  logItems(items);
+}
+
+function logItems(list){
+  const now = new Date(), iso = now.toISOString();
+  const items = list.map(x => Object.assign({}, x, { id:uid(), ts:iso }));
   const batch = { items, by:S.name, comment:($('cmt') || {}).value || '' };
 
   // Uppdatera direkt (optimistiskt), spara i kö, skicka.
   const prev = {};
-  items.forEach(it => { const k = key(it.type,it.nr,it.task); prev[k] = S.data.last[k]; S.data.last[k] = { iso, label:label(now), by:S.name, id:it.id }; });
+  items.forEach(it => {
+    const k = key(it.type,it.nr,it.task); prev[k] = S.data.last[k];
+    S.data.last[k] = { iso, label:label(now), by:S.name, id:it.id };
+    addHistory(it, S.name, batch.comment, iso);
+  });
   queue.push(batch); saveQ(); flush();
   S.sel.clear(); S.view = 'home'; render();
 
@@ -251,10 +477,14 @@ $('save').onclick = () => {
     if (qi !== -1) queue.splice(qi, 1);           // inte skickad än – släng lokalt
     else undoQueue.push(...items.map(i => i.id)); // redan skickad – be servern ta bort
     saveQ(); flush();
-    items.forEach(it => { const k = key(it.type,it.nr,it.task); if (prev[k]) S.data.last[k] = prev[k]; else delete S.data.last[k]; });
+    const ids = new Set(items.map(i => i.id));
+    items.forEach(it => {
+      const k = key(it.type,it.nr,it.task); if (prev[k]) S.data.last[k] = prev[k]; else delete S.data.last[k];
+      const h = S.data.history[mkey(it.type, it.nr)]; if (h) S.data.history[mkey(it.type, it.nr)] = h.filter(x => !ids.has(x.id));
+    });
     render(); toast('Ångrat');
   });
-};
+}
 
 let tT;
 function toast(msg, undo){
@@ -265,7 +495,11 @@ function toast(msg, undo){
   tT = setTimeout(() => t.classList.add('hidden'), undo ? 8000 : 2500);
 }
 
-$('back').onclick = () => { S.view = 'home'; S.sel.clear(); render(); };
+$('back').onclick = () => {
+  S.sel.clear();
+  S.view = S.view === 'fault' ? 'machine' : 'home';
+  render(); window.scrollTo(0,0);
+};
 $('who').onclick = () => { S.name = ''; render(); };
 
 async function load(){
@@ -274,10 +508,10 @@ async function load(){
     return;
   }
   const cached = LS.get('lb_ms_cache', null);
-  if (cached && !S.data) { S.data = cached; applyQueued(); render(); }
+  if (cached && !S.data) { S.data = normalize(cached); applyQueued(); render(); }
   try {
     await flush();
-    const d = await apiGet();
+    const d = normalize(await apiGet());
     LS.set('lb_ms_cache', d);
     S.data = d; applyQueued();
     if (S.view === 'home') render();

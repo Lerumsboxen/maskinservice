@@ -4,21 +4,28 @@
  *
  * Flikar som skapas av setup():
  *   Maskiner  – Typ | Nr | Aktiv | Notering
- *   Uppgifter – Typ | Uppgift | Intervall (dagar) | Ordning
+ *   Uppgifter – Typ | Uppgift | Intervall (dagar) | Ordning | Instruktion
  *   Logg      – Tidsstämpel | Typ | Nr | Uppgift | Utförd av | Kommentar | Logg-ID
+ *   Fel       – Tidsstämpel | Typ | Nr | Beskrivning | Ur drift | Anmäld av | Status | Åtgärdad | Åtgärdad av | Åtgärd | Fel-ID
+ *               (skapas automatiskt vid första felanmälan)
  *   Status    – en rad per maskin × uppgift med senast utförd, dagar sedan och status (formler)
  *
  * Originalfliken (Blad1) lämnas orörd.
  */
 
 const TZ = 'Europe/Stockholm';
-const SH = { MACHINES: 'Maskiner', TASKS: 'Uppgifter', LOG: 'Logg', STATUS: 'Status' };
-const VERSION = 'v2';
+const SH = { MACHINES: 'Maskiner', TASKS: 'Uppgifter', LOG: 'Logg', STATUS: 'Status', FAULTS: 'Fel' };
+const VERSION = 'v3';
+const FAULT_HEADER = ['Tidsstämpel', 'Typ', 'Nr', 'Beskrivning', 'Ur drift', 'Anmäld av', 'Status', 'Åtgärdad', 'Åtgärdad av', 'Åtgärd', 'Fel-ID'];
+const HISTORY_PER_MACHINE = 40;   // loggrader per maskin som skickas till appen
+const FIXED_FAULT_DAYS = 60;      // åtgärdade fel visas i historiken så här länge
 
 // ---------- JSON-API (anropas från PWA:n på GitHub Pages) ----------
 // GET  ?action=getData
 // POST (Content-Type: text/plain) {"action":"log","items":[{type,nr,task,id?,ts?}],"by":"..","comment":".."}
 // POST {"action":"undo","ids":["..."]}
+// POST {"action":"fault","id","ts","type","nr","text","down","by"}   – felanmälan
+// POST {"action":"fix","id","ts","by","text"}                         – markera fel som åtgärdat
 
 function doGet(e) {
   const action = e && e.parameter && e.parameter.action;
@@ -31,6 +38,8 @@ function doPost(e) {
     const body = JSON.parse(e.postData.contents || '{}');
     if (body.action === 'log') return logTasks(body.items, body.by, body.comment);
     if (body.action === 'undo') return undoLog(body.ids || []);
+    if (body.action === 'fault') return reportFault(body);
+    if (body.action === 'fix') return fixFault(body);
     throw new Error('Okänd action: ' + body.action);
   }));
 }
@@ -65,6 +74,7 @@ const CONFIG_DEFAULTS = [
   ['app_url', 'https://lerumsboxen.github.io/maskinservice/', 'Öppnas när man trycker på notisen'],
   ['påminn_försenade', true, 'TRUE = påminn varje morgon så länge något är försenat. FALSE = bara den dag det blir dags.'],
   ['mejl_reserv', '', 'Hit mejlas påminnelsen om ntfy inte går att nå. Tomt = ditt eget Google-konto.'],
+  ['notis_felanmälan', true, 'TRUE = skicka ntfy-notis direkt när någon felanmäler en maskin.'],
 ];
 
 function config_() {
@@ -133,9 +143,11 @@ function dailyReminder(isTest) {
 
   const fmtGroup = g => Object.keys(g).map(k => `• ${k} ${g[k].join(', ')}`).join('\n');
   const parts = [];
+  const open = d.faults.filter(f => f.status === 'open');
+  if (open.length) parts.push('Felanmält:\n' + open.map(f => `• ${f.type} ${f.nr}${f.down ? ' (UR DRIFT)' : ''}: ${f.text}`).join('\n'));
   if (Object.keys(dueToday).length) parts.push('Dags idag:\n' + fmtGroup(dueToday));
   if (Object.keys(overdue).length) parts.push('Försenat:\n' + fmtGroup(overdue));
-  const n = [dueToday, overdue].reduce((a, g) => a + Object.keys(g).reduce((b, k) => b + g[k].length, 0), 0);
+  const n = [dueToday, overdue].reduce((a, g) => a + Object.keys(g).reduce((b, k) => b + g[k].length, 0), 0) + open.length;
 
   if (!n) {
     let via = '';
@@ -201,23 +213,135 @@ function getData() {
 
   const tasks = rows_(ss.getSheetByName(SH.TASKS))
     .filter(r => r[0] !== '' && r[1] !== '')
-    .map(r => ({ type: String(r[0]), task: String(r[1]), interval: Number(r[2]) || 0, order: Number(r[3]) || 0 }))
+    .map(r => ({ type: String(r[0]), task: String(r[1]), interval: Number(r[2]) || 0, order: Number(r[3]) || 0, info: String(r[4] || '') }))
     .sort((a, b) => a.order - b.order);
 
-  // Senaste loggpost per Typ|Nr|Uppgift
+  // Senaste loggpost per Typ|Nr|Uppgift + historik per Typ|Nr
   const last = {};
+  const hist = {};
   rows_(ss.getSheetByName(SH.LOG)).forEach(r => {
     const ts = r[0];
     if (!(ts instanceof Date)) return;
     const key = [r[1], r[2], r[3]].join('|');
     if (!last[key] || ts > last[key].ts) last[key] = { ts: ts, by: String(r[4] || ''), id: String(r[6] || '') };
+    const mk = [r[1], r[2]].join('|');
+    (hist[mk] = hist[mk] || []).push({ ts: ts, task: String(r[3]), by: String(r[4] || ''), comment: String(r[5] || ''), id: String(r[6] || '') });
   });
   const lastOut = {};
   Object.keys(last).forEach(k => {
     lastOut[k] = { iso: last[k].ts.toISOString(), label: fmt_(last[k].ts), by: last[k].by, id: last[k].id };
   });
+  const history = {};
+  Object.keys(hist).forEach(mk => {
+    history[mk] = hist[mk].sort((a, b) => b.ts - a.ts).slice(0, HISTORY_PER_MACHINE)
+      .map(h => ({ iso: h.ts.toISOString(), label: fmt_(h.ts), task: h.task, by: h.by, comment: h.comment, id: h.id }));
+  });
 
-  return { machines: machines, tasks: tasks, last: lastOut, now: new Date().toISOString(), version: VERSION };
+  return { machines: machines, tasks: tasks, last: lastOut, history: history, faults: getFaults_(),
+    now: new Date().toISOString(), version: VERSION };
+}
+
+// ---------- Felanmälan ----------
+
+function faultSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(SH.FAULTS);
+  if (!sh) {
+    sh = makeSheet_(ss, SH.FAULTS, FAULT_HEADER, [], [150, 100, 50, 320, 80, 140, 100, 150, 140, 260, 90]);
+    sh.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm');
+    sh.getRange('H:H').setNumberFormat('yyyy-mm-dd hh:mm');
+  }
+  return sh;
+}
+
+/** Öppna fel + fel åtgärdade de senaste FIXED_FAULT_DAYS dagarna. */
+function getFaults_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(SH.FAULTS);
+  const cutoff = Date.now() - FIXED_FAULT_DAYS * 864e5;
+  const out = [];
+  rows_(sh).forEach(r => {
+    const ts = r[0];
+    if (!(ts instanceof Date) || r[1] === '') return;
+    const fixed = String(r[6]).toLowerCase().indexOf('åtgärdad') === 0;
+    const fixedAt = r[7] instanceof Date ? r[7] : null;
+    if (fixed && fixedAt && fixedAt.getTime() < cutoff) return;
+    out.push({
+      id: String(r[10] || ''), type: String(r[1]), nr: String(r[2]), text: String(r[3] || ''),
+      down: r[4] === true || String(r[4]).toUpperCase() === 'TRUE' || String(r[4]).toLowerCase() === 'ja',
+      by: String(r[5] || ''), iso: ts.toISOString(), label: fmt_(ts),
+      status: fixed ? 'fixed' : 'open',
+      fixedIso: fixedAt ? fixedAt.toISOString() : '', fixedLabel: fixedAt ? fmt_(fixedAt) : '',
+      fixedBy: String(r[8] || ''), fix: String(r[9] || ''),
+    });
+  });
+  return out.sort((a, b) => (a.iso < b.iso ? 1 : -1));
+}
+
+/** Ny felanmälan. ID sätts av appen så att omsändning från offlinekön inte dubblerar. */
+function reportFault(b) {
+  if (!b.type || !b.nr) throw new Error('Ange maskin');
+  if (!b.text || !String(b.text).trim()) throw new Error('Beskriv felet');
+  if (!b.by) throw new Error('Ange ditt namn');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let isNew = false;
+  const id = b.id ? String(b.id) : Utilities.getUuid().slice(0, 8);
+  const now = new Date();
+  let ts = b.ts ? new Date(b.ts) : now;
+  if (isNaN(ts) || ts > now) ts = now;
+  try {
+    const sh = faultSheet_();
+    const ids = sh.getLastRow() > 1 ? sh.getRange(2, 11, sh.getLastRow() - 1, 1).getValues().map(r => String(r[0])) : [];
+    if (ids.indexOf(id) === -1) {
+      const row = sh.getLastRow() + 1;
+      sh.getRange(row, 1, 1, 11).setValues([[ts, String(b.type), String(b.nr), String(b.text).trim(), !!b.down, String(b.by), 'Öppen', '', '', '', id]]);
+      sh.getRange(row, 1).setNumberFormat('yyyy-mm-dd hh:mm');
+      sh.getRange(row, 5).insertCheckboxes();
+      isNew = true;
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  if (isNew) notifyFault_(b);
+  return { id: id, iso: ts.toISOString(), label: fmt_(ts) };
+}
+
+function notifyFault_(b) {
+  try {
+    if (!SpreadsheetApp.getActive().getSheetByName('Config')) return;
+    const cfg = config_();
+    const on = cfg['notis_felanmälan'] !== false && String(cfg['notis_felanmälan']).toUpperCase() !== 'FALSE';
+    if (!on || !cfg.ntfy_topic) return;
+    ntfy_(cfg, `Felanmälan: ${b.type} ${b.nr}${b.down ? ' – UR DRIFT' : ''}`,
+      `${String(b.text).trim()}\n– ${b.by}`, 'warning', b.down ? 4 : 3);
+  } catch (e) {
+    Logger.log('Notis om felanmälan misslyckades: ' + e);
+  }
+}
+
+/** Markera fel som åtgärdat. */
+function fixFault(b) {
+  if (!b.id) throw new Error('Fel-ID saknas');
+  if (!b.by) throw new Error('Ange ditt namn');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = faultSheet_();
+    const n = sh.getLastRow() - 1;
+    if (n < 1) return { found: false };
+    const ids = sh.getRange(2, 11, n, 1).getValues().map(r => String(r[0]));
+    const i = ids.indexOf(String(b.id));
+    if (i === -1) return { found: false };
+    const now = new Date();
+    let ts = b.ts ? new Date(b.ts) : now;
+    if (isNaN(ts) || ts > now) ts = now;
+    if (String(sh.getRange(i + 2, 7).getValue()).toLowerCase().indexOf('åtgärdad') === 0) return { found: true, already: true };
+    sh.getRange(i + 2, 7, 1, 4).setValues([['Åtgärdad', ts, String(b.by), String(b.text || '').trim()]]);
+    sh.getRange(i + 2, 8).setNumberFormat('yyyy-mm-dd hh:mm');
+    return { found: true, label: fmt_(ts) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**
@@ -307,7 +431,7 @@ function setup() {
   const m = ss.getSheetByName(SH.MACHINES);
   if (m.getLastRow() > 1) m.getRange(2, 3, m.getLastRow() - 1, 1).insertCheckboxes();
 
-  makeSheet_(ss, SH.TASKS, ['Typ', 'Uppgift', 'Intervall (dagar)', 'Ordning'], tasks, [120, 220, 130, 80]);
+  makeSheet_(ss, SH.TASKS, ['Typ', 'Uppgift', 'Intervall (dagar)', 'Ordning', 'Instruktion'], tasks.map(t => t.concat([''])), [120, 220, 130, 80, 420]);
   makeSheet_(ss, SH.LOG, ['Tidsstämpel', 'Typ', 'Nr', 'Uppgift', 'Utförd av', 'Kommentar', 'Logg-ID'], [], [150, 100, 50, 200, 140, 260, 90]);
   ss.getSheetByName(SH.LOG).getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm');
 
